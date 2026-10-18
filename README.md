@@ -8,6 +8,13 @@ Edit that source repository and regenerate this mirror. Compile `main.tex` with
 The simulation code and experiment evidence live in the source repository,
 not in this Overleaf package.
 
+## Seminar presentation
+
+[Download the PowerPoint](seminar/Gil_Zukerman_Seminar.pptx): ten slides with
+speaker notes for a 30-minute seminar. The presentation uses the original thesis
+figures and direct PDF table extracts, preserving their axes, legends, insets
+and uncertainty annotations. See the [figure references](seminar/README.md).
+
 ## Scope and main observations
 
 The canonical experiment is uncoded QPSK on a two-hop SISO i.i.d. Rayleigh link.
