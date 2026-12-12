@@ -1,0 +1,428 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=24mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,array}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\setlength{\emergencystretch}{2.5em}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\BER}{\mathrm{BER}}
+\newcommand{\sgn}{\operatorname{sign}}
+% Every number from the simulations is a macro from generated/*.tex or a table from generated/tab_*.tex.
+% Both are written by make_paper_assets.py (Gilzuk/relaynet2, supplementary/dfe_study) from committed outputs.
+% values.tex holds the fresh-draw validation numbers (\v...), paper_values.tex all others (\pv...).
+\input{generated/values.tex}
+\input{generated/paper_values.tex}
+
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Decision-Feedback Equalization versus a Learned Relay\\[2pt] on Two-Hop Links with Channel Memory}\par\vspace{6mm}
+{\large Gil Zukerman}\par\vspace{1mm}
+School of Electrical and Computer Engineering, Tel Aviv University\par\vspace{1mm}
+December 2026\par
+\end{center}
+\vspace{2mm}
+
+\begin{abstract}
+\noindent A two-hop relay with no direct link must undo the first hop's distortion before it forwards. The author's M.Sc.\ thesis \cite{thesis} found that a small multilayer perceptron (MLP) relay restores reliable relaying on first hops with intersymbol interference (ISI) and amplifier nonlinearity, where memoryless relays fail, and that it beats linear MMSE equalizers. The thesis ends by listing decision-feedback equalization (DFE) among the alternatives it did not measure. This paper measures it. On a fixed three-tap ISI channel, a trained DFE with \pvCxDfe{} coefficients makes fewer destination errors than a newly trained MLP from \pvIsiDfeFirst{}~dB upward (at 12~dB, BER $\pvIsiDfeLmsTwelve$ against $\pvIsiMlpHardTwelve$); below that the MLP is better. On a random composite channel (ISI, Rapp amplifier compression and unknown phase, redrawn every block), a DFE trained by least squares on the same kind of synthetic data as the MLP, with its phase estimated blindly from 20 samples, needs no pilots and reaches BER $\pvCoBlind$ against $\pvCoMlpHard$ at 10~dB per hop. A DFE with two fixed feedback ratios and no labelled training also beats the MLP. Its ratios were chosen on the test blocks, so they were then tested, frozen, under a protocol committed before the run, on \vNBlocksA{} new blocks: BER $\vDampedMean$ against $\vMlpHardMean$, lower in $\vHOneFrac\%$ of blocks. A second check, also committed in advance, repeats the pilot-free comparisons at 0 and 5~dB per hop on new draws. On the composite channel at 5~dB every comparison still favours the DFE. At 0~dB, where every relay leaves a destination BER above \pvLoZeroDestMin, an MLP retrained for that SNR beats the fixed DFE, and only an LS-trained DFE also retrained for it beats that MLP. The learned relay keeps the advantage under strong amplifier compression when it is retrained for it, but a DFE that knows the amplifier curve does better still. The trained DFEs need 10 to 12 times fewer multiplications per symbol. On these simulated channels, a DFE is the stronger classical baseline, and it changes the comparison that the thesis left open.
+\end{abstract}
+
+\section{Introduction}
+In a two-hop link with no direct path, the relay is the only node that sees the first hop's output before it is retransmitted \cite{laneman}. When that hop has memory, a memoryless relay, amplify-and-forward (AF) or symbol-wise decode-and-forward (DF), passes the interference on or turns it into decision errors, and no transmit power removes them. Learned detectors are an attractive remedy because they can be trained on simulated data without an explicit channel model \cite{oshea,viterbinet}.
+
+\paragraph{Starting point.} The author's M.Sc.\ thesis \cite{thesis} compared classical and learned relays and ends with these findings on channels with memory \cite[Ch.~6 and~8]{thesis}:
+\begin{itemize}
+\item On a fixed three-tap ISI first hop, AF and zero-threshold DF approach the analytic BER floor of $0.25$, while a 170-parameter MLP relay substantially reduces BER; genie-CSI Viterbi maximum-likelihood sequence estimation (MLSE) \cite{forney} stays ahead of the MLP.
+\item The best learned relay of the thesis's size sweep leads linear MMSE equalizers of 3 to 11 taps, which are given the exact channel taps, by 1.8 to 2.3~dB in required SNR. The thesis adds that ``decision-feedback and reduced-state detectors were not evaluated'' \cite[Sec.~6.4.1]{thesis}.
+\item On a composite channel whose realization is redrawn every block, a family-trained MLP leads a blind constant-modulus equalizer (CMA) \cite{godard} up to 12~dB. A pilot-aided LS-plus-MLSE receiver is ahead of it with 20 pilots per block and behind it with 5 \cite[Secs.~6.3--6.4]{thesis}.
+\end{itemize}
+The thesis concludes: ``The evidence supports targeted use of learned relays, not a general learned-versus-classical verdict.'' It adds: ``Reduced-state sequence estimation, decision-feedback equalization, and a coded destination metric that also models relay decision errors remain unmeasured alternatives'' \cite[Ch.~8]{thesis}.
+
+This paper starts there. The DFE \cite{belfiore,qureshi,proakis} is the standard low-cost receiver for ISI: a feed-forward filter followed by subtraction of the interference that past decisions predict. It sits between the linear equalizer and MLSE in both cost and performance. A claim that a learned relay beats classical processing of comparable cost on channels with memory has to be tested against it.
+
+\paragraph{Questions.} We ask:
+\begin{enumerate}[label=(\arabic*)]
+\item On a fixed ISI channel, does a trained DFE match the learned relay?
+\item On a random composite channel without pilots, can a DFE work at all, and how does it compare?
+\item Does the DFE need labelled training, or do a few fixed coefficients suffice?
+\item Where does the learned relay keep an advantage?
+\item Do the orderings hold at low SNR, 0 and 5~dB per hop?
+\item What does each detector cost per symbol, and how long must it wait before deciding?
+\end{enumerate}
+
+\paragraph{Findings.}
+\begin{itemize}
+\item \emph{Fixed ISI.} A trained DFE with \pvCxDfe{} coefficients has fewer errors than the 170-parameter MLP from \pvIsiDfeFirst{}~dB up; the MLP is better at \pvIsiMlpLast{}~dB and below (Section~\ref{sec:res-isi}).
+\item \emph{Composite channel.} With a blind phase estimate from 20 samples, an LS-trained DFE beats the MLP without pilots, by $\pvPairBlindMean$ in BER at 10~dB (Section~\ref{sec:res-comp}).
+\item \emph{No training.} A DFE with two fixed feedback ratios also beats it. That result was confirmed on new channel draws under a protocol fixed in advance (Section~\ref{sec:res-fixed}).
+\item \emph{Where learning helps.} In the sensitivity study the MLP wins only under strong compression and only when it is retrained for it; a DFE that knows the amplifier curve does better there (Section~\ref{sec:res-sens}).
+\item \emph{Low SNR.} On the composite channel the DFEs still lead at 5~dB, also against an MLP retrained at 5~dB. At 0~dB no relay is usable; an MLP retrained at 0~dB beats the fixed DFE, and an LS-trained DFE retrained at 0~dB beats that MLP. On the fixed ISI channel the MLP leads at 0 and 5~dB (Section~\ref{sec:res-low}).
+\item \emph{Cost.} The trained DFEs need 10 to 12 times fewer multiplications per symbol than the MLPs. They depend on past decisions, and the composite DFEs must first acquire the phase (Section~\ref{sec:cost}).
+\end{itemize}
+
+\paragraph{Relation to the thesis.} Every detector here, including the MLP, is a new implementation and was retrained. No thesis code or trained model is reused. The MLPs have the thesis's architectures and sizes (170 and 169 parameters), and the channels have its structure. The numbers are therefore comparable with one another, but not directly with the thesis's tables.
+
+\section{System model}\label{sec:model}
+\begin{figure}[!htb]\centering
+\begin{tikzpicture}[>=Latex, node distance=7mm, every node/.style={font=\small},
+  box/.style={draw, rounded corners=2pt, minimum height=9mm, minimum width=17mm, align=center},
+  sum/.style={draw, circle, inner sep=1pt}]
+\node[box] (s) {Source\\$b_k$};
+\node[box, right=of s] (h1) {Hop 1\\ISI, $g_A$, $e^{j\phi}$};
+\node[sum, right=of h1] (n1) {$+$};
+\node[box, right=of n1, fill=black!5, minimum width=20mm] (r) {Relay\\detector};
+\node[box, right=of r] (h2) {Hop 2\\$r_k$};
+\node[sum, right=of h2] (n2) {$+$};
+\node[box, right=of n2] (d) {Destination\\$\sgn(\cdot)$};
+\draw[->] (s) -- (h1); \draw[->] (h1) -- (n1); \draw[->] (n1) -- node[above]{$y_k$} (r);
+\draw[->] (r) -- node[above]{$x_{R,k}$} (h2); \draw[->] (h2) -- (n2); \draw[->] (n2) -- (d);
+\draw[<-] (n1) -- ++(0,-8mm) node[below]{$n_{1,k}$};
+\draw[<-] (n2) -- ++(0,-8mm) node[below]{$n_{2,k}$};
+\end{tikzpicture}
+\caption{The two-hop link. The relay detector is the only element that changes between methods.}\label{fig:link}
+\end{figure}
+
+\subsection{Link and conventions}
+A source sends binary symbols to a destination through a half-duplex relay; there is no direct path (Figure~\ref{fig:link}). The relay observes the first-hop output $y_k$, forms an estimate of the source bit $b_k$, and retransmits $x_{R,k}$ at unit average power: a hard decision $\pm1$, or a soft value scaled by its block RMS. The destination slices its observation with a sign detector. The figure of merit is the destination BER. Only the relay detector changes between methods; the source, both hops and the destination are common, and within each experiment every detector sees the same symbols and noise.
+
+The nominal SNR $\gamma=10^{\mathrm{SNR_{dB}}/10}$ is the same on both hops. Symbols have unit energy and each real noise dimension has variance $1/(2\gamma)$. On the composite channel the noise is referred to the amplifier input, so the effective SNR at the relay is lower than nominal; Table~\ref{tab:sat} reports it.
+
+\subsection{Channel I: fixed three-tap ISI}
+BPSK symbols $x_k\in\{\pm1\}$ pass through a fixed filter with additive white Gaussian noise:
+\begin{equation}
+y_k=\sum_{\ell=0}^{2}h_\ell x_{k-\ell}+n_{1,k},\qquad \mathbf h=\frac{(1,\,0.7,\,0.5)}{\|(1,\,0.7,\,0.5)\|}.
+\end{equation}
+This is the filter on which the thesis's memoryless relays fail \cite[Sec.~6.2]{thesis}. The second hop adds real Gaussian noise: the destination observes $x_{R,k}+n_{2,k}$.
+
+\subsection{Channel II: random composite}\label{sec:composite-model}
+Information bits $b_k$ are differentially encoded, $s_k=b_ks_{k-1}$ (DBPSK), and pass through ISI, a Rapp amplifier \cite{rapp} with smoothness 1, and an unknown phase:
+\begin{equation}
+y_k=e^{j\phi}\,g_A\Big(\sum_{\ell=0}^{2}h_\ell s_{k-\ell}\Big)+n_{1,k},\qquad g_A(v)=\frac{v}{\sqrt{1+(v/A)^2}},\label{eq:composite}
+\end{equation}
+where $n_{1,k}$ is circular complex Gaussian. Each block of 20,000 bits draws its own channel: $\mathbf h$ is the unit-norm version of $(1,u_1,u_2)$ with $u_1\sim U[0.3,0.7]$ and $u_2\sim U[0.2,0.5]$, and $\phi\sim U[0,2\pi)$. The saturation amplitude is $A=1.2$. The taps are real and positive, and the phase is constant within a block. The second hop is Rayleigh fading with coherent compensation: the destination observes $x_{R,k}+n_{2,k}/r_k$, with $r_k$ Rayleigh distributed, $\mathbb E[r_k^2]=1$. The relay forwards its estimate of $b_k$ as BPSK.
+
+\subsection{Sensitivity family}\label{sec:sens-model}
+The sensitivity study (Section~\ref{sec:res-sens}) varies one factor at a time from the reference point $(\text{SNR}=10~\text{dB},\,A=1.2,\,L=3,\,u=1)$:
+\begin{itemize}
+\item the nominal SNR, from 0 to 20~dB;
+\item the saturation amplitude, $A\in\{0.45,0.7,1.2,2.4,\infty\}$, where $A=\infty$ is a linear amplifier;
+\item the number of taps, $L\in\{1,3,5,7\}$;
+\item a tap-uncertainty multiplier, $u\in\{0,0.5,1,1.5,2\}$.
+\end{itemize}
+Tap $\ell\ge1$ before normalization is $\max(0,\,m_\ell+u\,d_\ell U_\ell)$ with $U_\ell\sim U[-1,1]$, $\mathbf m=(0.5,0.35,0.25,0.18,0.13,0.09)$ and $\mathbf d=(0.2,0.15,0.10,0.075,0.055,0.04)$. At the reference point this is the family of Section~\ref{sec:composite-model}. The reference point lies on all four axes, so the \pvSeNConditions{} settings are 18 distinct conditions.
+
+\section{Relay detectors}\label{sec:detectors}
+\subsection{Learned relay}
+The learned relay is the MLP of the thesis, re-implemented and trained anew.
+\begin{itemize}
+\item \emph{Fixed ISI.} An $11\to13\to1$ network with tanh hidden and output units (\pvCxParIsi{} parameters) maps the window $(y_{k-5},\ldots,y_{k+5})$ to an estimate of $x_k$. Training uses MSE loss and Adam \cite{adam} (learning rate 0.003, batch 512, 25 epochs) on 120,000 labelled windows per seed, a third each at 5, 10 and 15~dB.
+\item \emph{Composite.} MLP-IQ, a $22\to7\to1$ tanh network (\pvCxParIq{} parameters), maps the real and imaginary parts of 11 samples centred on $k$ directly to $b_k$. Training uses MSE and Adam (learning rate 0.003, batch 1024, 30 epochs) on 160,000 labelled samples from 12 synthetic blocks of the family, four at each of 5, 10 and 15~dB.
+\end{itemize}
+The hard relay forwards the sign of the output, the soft relay the output itself. Three training seeds are used throughout: 11, 22 and 33, or 101, 202 and 303 in the sensitivity study. The MLP never sees the taps, the phase or the amplifier curve; it knows the channel family only through its training data. As a control, a second MLP ($11\to13\to1$) uses the differential statistic $\Re\{y_ky^*_{k-1}\}$ instead of raw samples.
+
+\subsection{Linear equalizers and trained DFE (Channel I)}
+Let $\mathbf a_k=(y_{k-5},\ldots,y_{k+5})$ be the same window, and $\mathbf u_k=(\mathbf a_k,\hat x_{k-1},\hat x_{k-2})$. The DFE decides
+\begin{equation}
+\hat x_k=\sgn\big(\mathbf w^{\mathsf T}\mathbf u_k\big),\label{eq:dfe}
+\end{equation}
+with \pvCxDfe{} coefficients: 11 feed-forward and 2 feedback. The coefficients are the least-squares solution (DFE-LS), or the result of one LMS pass \cite{widrow} with step 0.005 (DFE-LMS), on the MLP's training data. During training the feedback positions hold the true past symbols; during detection they hold past decisions. Teacher forcing of this kind gives the DFE labelled information that the MLP's input does not contain. The linear equalizers (Linear LS, Linear LMS) are the same without feedback. All coefficients are frozen at test.
+
+\subsection{Coherent DFE with blind phase (Channel II)}
+After a phase estimate $\hat\phi$, the DFE \eqref{eq:dfe} runs on $z_k=\Re\{y_ke^{-j\hat\phi}\}$ and decides the encoded symbol $\hat s_k$. The bit is $\hat b_k=\hat s_k\hat s_{k-1}$.
+\begin{itemize}
+\item \emph{Coefficients.} The least-squares solution on the MLP's synthetic training blocks, with each block rotated by its own true phase and the true past encoded symbols in the feedback positions. The test phase and test taps are never used.
+\item \emph{Blind phase.} $\hat\phi=\tfrac12\arg\sum_{k<Q}y_k^2$, from the first $Q=20$ samples or from the whole block. Squaring removes the binary modulation and leaves an ambiguity of $\pi$, which differential decoding cancels.
+\end{itemize}
+
+\paragraph{Pilot-based variants.} The first $P$ symbols of a block are known. The phase is estimated by correlating them with a nominal waveform (taps $(1,0.5,0.35)$ normalized, $A=1.2$). The coefficients are then adapted over the pilot indices by normalized LMS (NLMS), $\mathbf w\leftarrow\mathbf w+\mu e\,\mathbf u/(0.01+\|\mathbf u\|^2)$, in one of two ways:
+\begin{itemize}
+\item \emph{cold start}, from zero with $\mu=0.5$;
+\item \emph{warm start}, from the LS coefficients with $\mu=0.05$.
+\end{itemize}
+Linear versions omit the feedback. All methods are scored on the same payload, indices 205 to 19,994 of each block (\pvCoScored{} bits), so pilot-free and pilot-based results cover equal payloads, not equal throughput.
+
+\paragraph{Differential-input controls.} Differential detection, $\hat b_k=\sgn\Re\{y_ky^*_{k-1}\}$, needs no phase. A DFE-LS on the same statistic tests whether equalization can repair it.
+
+\subsection{Fixed-coefficient DFE}\label{sec:fixed-dfe}
+This DFE has no labelled training. With feedback ratios $\beta_1,\ldots,\beta_{L-1}$ and $\bar h_0=(1+\sum_\ell\beta_\ell^2)^{-1/2}$ it decides
+\begin{equation}
+\hat s_k=\sgn\Big(z_k/\bar h_0-\sum_{\ell=1}^{L-1}\beta_\ell\hat s_{k-\ell}\Big),\label{eq:fixed}
+\end{equation}
+after the same 20-sample blind phase estimate. Two choices are compared:
+\begin{itemize}
+\item the \emph{midpoints} of the tap ranges, $(0.5,0.35)$;
+\item the \emph{damped} ratios $(0.3,0.2)$.
+\end{itemize}
+For $L>3$ the first $L-1$ entries of $\mathbf m$ or of $(0.3,0.2,0.15,0.105,0.075,0.05)$ are used; a restricted variant keeps only two feedback taps. The detector uses the family's shape through these numbers, and unlabelled received samples for the phase.
+
+\subsection{Model-based nonlinear DFE}
+As a control that knows the amplifier, this detector predicts the two noiseless levels that $s_k=\pm1$ would produce given the past decisions, using the midpoint taps $\bar h_\ell$ and the true $A$ of the condition, and slices halfway between them:
+\begin{equation}
+\tau_k=\tfrac12\big[g_A(\bar h_0+I_k)+g_A(-\bar h_0+I_k)\big],\qquad I_k=\sum_{\ell\ge1}\bar h_\ell\hat s_{k-\ell},\qquad \hat s_k=\sgn(z_k-\tau_k).
+\end{equation}
+This is the equal-prior decision rule under the nominal model and correct past decisions.
+
+\subsection{Information available to each detector}
+Table~\ref{tab:info} lists what each detector knows. One point matters for reading the results. The MLP uses no channel information at test, but it does use the channel family: its training data are labelled draws from it. The LS-trained DFE uses the same kind of data. The fixed DFE uses only a few numbers describing the family, plus unlabelled samples for the phase.
+
+\begin{table}[!htb]\centering\small
+\caption{Information each relay detector uses. ``Family data'': labelled synthetic draws from the channel family (on Channel I, from the fixed channel).}\label{tab:info}
+\begin{tabular}{p{0.3\linewidth}p{0.26\linewidth}p{0.36\linewidth}}\toprule
+Detector & Before deployment & Per block, at test\\\midrule
+MLP (both channels) & family data & nothing\\
+Linear / DFE, LS or LMS (Channel I) & labelled data; true past symbols (DFE) & nothing\\
+LS-trained DFE, blind phase & family data, training phases & $Q$ unlabelled samples\\
+Cold-start NLMS & nominal waveform & $P$ pilot symbols\\
+Warm-start NLMS & family data, nominal waveform & $P$ pilot symbols\\
+Fixed DFE & two (or $L-1$) feedback ratios & $Q=20$ unlabelled samples\\
+Nonlinear DFE & midpoint taps, $A$, $L$ & $Q=20$ unlabelled samples\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Evaluation protocol}\label{sec:protocol}
+\begin{itemize}
+\item \textbf{Channel I.} For each training seed and SNR, ten trials contribute 100,000 scored bits each, so each method is scored on \pvIsiBits{} bits per SNR. All methods share symbols and noise. Error counts are reported, with the spread over the three seeds.
+\item \textbf{Channel II.} Fifty test blocks (generator seeds 50,000--50,049) are evaluated with each of the three trained models. Each method's BER is averaged over seeds within a block. Means and paired differences carry Student-$t$ 95\% intervals over the 50 blocks. The intervals describe variation over channel realizations given the trained models, not over training runs.
+\item \textbf{Sensitivity.} Fifty new blocks per condition (seeds 900,000--900,049), scored on 19,965 bits each. The ``frozen'' MLP is trained on the reference family with three seeds. A ``retrained'' MLP is trained with one seed on each family that differs from the reference.
+\item \textbf{Confirmatory test.} The damped ratios of Section~\ref{sec:fixed-dfe} were chosen after looking at the 50 test blocks of Channel~II, so those blocks are development data for the fixed DFE, and its BER on them may be optimistic. A confirmatory run therefore tested the frozen ratios on new realizations:
+\begin{itemize}
+\item \vNBlocksA{} composite blocks (seeds 7,000,000--7,000,999);
+\item 200 blocks for each sensitivity condition (seeds 8,000,000--8,000,199).
+\end{itemize}
+Its hypotheses, seeds and decision rules were committed to the project repository before any new block was drawn (see Data and code availability):
+\begin{description}[font=\normalfont\itshape]
+\item[H1 (primary)] The damped DFE has lower BER than the hard MLP-IQ.
+\item[H2] Its fresh BER is not higher than its development BER (no selection optimism).
+\item[H3] The damped ratios beat the midpoints.
+\item[H4] Every comparison in the sensitivity sweep keeps its sign.
+\end{description}
+Before drawing new blocks, the run reproduced every committed DFE and MLP result on the original seeds exactly.
+\item \textbf{Low-SNR check.} The pilot-free comparisons were repeated at 0 and 5~dB per hop, on both hops, with new draws:
+\begin{itemize}
+\item Channel~II: \pvLoBlocks{} blocks per SNR (seeds \pvLoSeedsA);
+\item Channel~I: \pvLoTrials{} test draws of 100,000 scored bits per SNR (seeds \pvLoSeedsB), shared by the three training seeds.
+\end{itemize}
+The detectors are those of the main study, plus, on Channel~II, an MLP-IQ and an LS-trained DFE retrained with the same procedure and seeds but all 12 training blocks at the test SNR. The models of the main study were trained at 5 to 15~dB, so 0~dB is outside their range; the retrained models remove that confound. A genie relay that forwards the true bits gives the second hop's floor. Six comparisons, C1 to C6 (Table~\ref{tab:lowtests}), and their decision rule were committed before the run: a paired difference ``DFE minus MLP'' is ``DFE lower'' if its 95\% interval lies below zero, ``MLP lower'' if above, and unresolved otherwise. Each is reported at each SNR, without a multiplicity correction. On Channel~I the intervals are over the test draws. Before drawing new blocks, the run reproduced every committed 10~dB composite row and every 0~dB fixed-ISI row exactly.
+\end{itemize}
+
+\section{Results}\label{sec:results}
+\subsection{Fixed ISI}\label{sec:res-isi}
+\begin{figure}[!htb]\centering\includegraphics[width=.92\linewidth]{figures/fig_fixed_isi.pdf}
+\caption{Channel I. Destination BER against nominal per-hop SNR, \pvIsiBits{} bits per point. Points with no errors are omitted.}\label{fig:isi}\end{figure}
+\begin{table}[!htb]\centering\small
+\caption{Channel I: destination BER at three SNRs and error counts at 12~dB, \pvIsiBits{} scored bits per method and SNR.}\label{tab:isi}
+\input{generated/tab_fixed_isi.tex}
+\end{table}
+
+Figure~\ref{fig:isi} and Table~\ref{tab:isi} give the results.
+\begin{itemize}
+\item \emph{Memoryless relay.} Symbol-wise DF stays near 0.2 and rises with SNR above 8~dB ($\pvIsiSlicerEight$ at 8~dB, $\pvIsiSlicerTwelve$ at 12~dB), as in the thesis.
+\item \emph{Linear equalizers.} Both are worse than the MLP at every SNR; at 12~dB linear LS has $\pvIsiRatioLinMlp$ times the MLP's BER. This is the ordering the thesis reports against MMSE equalizers.
+\item \emph{DFEs.} Adding two feedback taps reverses that ordering above \pvIsiMlpLast{}~dB. From \pvIsiDfeFirst{}~dB upward, both DFEs have fewer errors than either MLP output. At 12~dB the hard MLP has $\pvIsiRatioHardLms$ times the BER of DFE-LMS and $\pvIsiRatioHardLs$ times that of DFE-LS, with \pvIsiMlpHardErrTwelve{} errors against \pvIsiDfeLmsErrTwelve{} and \pvIsiDfeLsErrTwelve. From \pvIsiDfeZeroFrom{}~dB the DFEs make no errors in \pvIsiBits{} bits.
+\item \emph{Low SNR.} At \pvIsiMlpLast{}~dB and below the MLP is better, at 4~dB $\pvIsiMlpHardFour$ against $\pvIsiDfeLsFour$ for DFE-LS. This is where error propagation is expected to hurt a DFE: wrong past decisions feed wrong cancellations forward \cite{belfiore}. The cause was not isolated here.
+\end{itemize}
+At 8~dB the margin is small: DFE-LMS ranges over $\pvIsiEightDfeLmsSeeds$ across training seeds and the hard MLP over $\pvIsiEightMlpHardSeeds$.
+
+The MLP sees the same 11 samples as the DFE's feed-forward part, but not the past decisions. Correct past decisions give the trailing interference exactly; the received samples give it only with noise. These are specific trained detectors, not the optimal DFE or the best possible network; the result is an ordering of the two, not a bound.
+
+\subsection{Composite channel}\label{sec:res-comp}
+\begin{table}[!htb]\centering\small
+\caption{Channel II at 10~dB per hop, no pilots: mean destination BER over \pvCoBlocks{} blocks (each averaged over \pvCoSeeds{} training seeds) with a 95\% block-level interval.}\label{tab:free}
+\input{generated/tab_composite_free.tex}
+\end{table}
+\begin{table}[!htb]\centering\small
+\caption{Channel II at 10~dB per hop with $P$ pilot symbols per block: destination BER on the common payload. Cold start: NLMS from zero. Warm start: NLMS from the LS coefficients.}\label{tab:pilots}
+\input{generated/tab_composite_pilots.tex}
+\end{table}
+\begin{figure}[!htb]\centering\includegraphics[width=.92\linewidth]{figures/fig_pilots.pdf}
+\caption{Channel II at 10~dB per hop. Pilot-based detectors against the number of pilots; the two pilot-free references are horizontal, with shaded 95\% intervals. Error bars are 95\% block-level intervals.}\label{fig:pilots}\end{figure}
+
+\paragraph{No pilots.} Table~\ref{tab:free}:
+\begin{itemize}
+\item \emph{Differential statistic.} Symbol-wise differential detection fails ($\pvCoDiffDf$). Equalizing the differential statistic helps only partly ($\pvCoDiffDfe$ for DFE-LS, $\pvCoMlpDiff$ for an MLP on it). The ISI has already mixed the phase into that statistic.
+\item \emph{Raw samples.} Working on raw samples, the MLP-IQ reaches $\pvCoMlpHard$ (hard output).
+\item \emph{DFE.} The LS-trained DFE with a 20-sample blind phase estimate reaches $\pvCoBlind$. Its paired difference from the hard MLP is $\pvPairBlindMean$ $[\pvPairBlindLow,\pvPairBlindHigh]$. Estimating the phase from the whole block changes little ($\pvCoBlindFull$).
+\end{itemize}
+So without any pilot, a DFE whose coefficients come from the same synthetic data as the MLP's weights is better than the MLP.
+
+\paragraph{Pilots.} Table~\ref{tab:pilots} and Figure~\ref{fig:pilots}:
+\begin{itemize}
+\item \emph{Warm start.} Starting from the LS coefficients, the DFE is better than the MLP from the first pilot count tested: at $P=5$, by $\pvPairWarmFiveMean$ $[\pvPairWarmFiveLow,\pvPairWarmFiveHigh]$. More pilots improve it slowly, to $\pvCoWarmTwoHundred$ at 200.
+\item \emph{Cold start.} Starting from zero, it needs many pilots. At 100 pilots it is still worse than the MLP, by $\pvPairColdHundredMean$ $[\pvPairColdHundredLow,\pvPairColdHundredHigh]$; at \pvCoColdTie{} the difference is unresolved, $\pvPairColdTwoHundredMean$ $[\pvPairColdTwoHundredLow,\pvPairColdTwoHundredHigh]$.
+\end{itemize}
+In the thesis, a pilot-aided LS-plus-MLSE receiver was ahead of the MLP with 20 pilots per block and behind it with 5 \cite[Sec.~6.3]{thesis}. Pilots matter for a receiver that learns the channel from the block itself. A DFE initialized from the family, as the MLP is, needs none.
+
+\subsection{A DFE without labelled training}\label{sec:res-fixed}
+On the 50 development blocks, the fixed DFE \eqref{eq:fixed} gives:
+\begin{itemize}
+\item BER $\pvDevMidpoint$ with the midpoint ratios;
+\item $\pvDevDamped$ with the damped ratios;
+\item $\pvDevNoFb$ with no feedback at all.
+\end{itemize}
+The damped ratios were found by looking at these blocks, so $\pvDevDamped$ may be optimistic. Tables~\ref{tab:fresh} and~\ref{tab:tests} and Figure~\ref{fig:blocks} report the confirmatory run on \vNBlocksA{} new blocks.
+
+\begin{table}[!htb]\centering\small
+\caption{Confirmatory run: destination BER on \vNBlocksA{} new composite blocks at 10~dB per hop, with 95\% block-level intervals. The fixed-DFE ratios were frozen before the run.}\label{tab:fresh}
+\input{generated/tab_fresh.tex}
+\end{table}
+\begin{table}[!htb]\centering\small\setlength{\tabcolsep}{4.5pt}
+\caption{Confirmatory run: paired differences on the new blocks (negative: the damped DFE is lower). ``DFE lower'': share of blocks in which the damped DFE made fewer errors.}\label{tab:tests}
+\input{generated/tab_tests.tex}
+\end{table}
+\begin{figure}[!htb]\centering\includegraphics[width=.92\linewidth]{figures/fig_blocks.pdf}
+\caption{Confirmatory run. (a) Per-block BER of the damped fixed DFE against the hard MLP-IQ (averaged over its three training seeds). (b) Distribution of the per-block difference, with its mean and 95\% interval.}\label{fig:blocks}\end{figure}
+
+\begin{itemize}
+\item \textbf{H1 is supported.} The damped DFE has BER $\vDampedMean$ against $\vMlpHardMean$ for the hard MLP, a paired difference of $\vHOneMean$ $[\vHOneLow,\vHOneHigh]$. It is lower in $\vHOneFrac\%$ of blocks, and in the other \wNDfeNotLower{} the MLP leads by at most $\vMaxDiff$.
+\item \textbf{H2: no selection optimism is detectable.} The fresh BER differs from the development value by $\vHTwoMean$ (Welch interval $[\vHTwoLow,\vHTwoHigh]$). The interval rules out optimism larger than about $\vHTwoHigh$, $\vHTwoHighPct\%$ of the development value; it cannot rule out smaller amounts.
+\item \textbf{H3 is supported.} The damped ratios beat the midpoints by $\vHThreeMean$ $[\vHThreeLow,\vHThreeHigh]$, in every block.
+\item \textbf{Grid (diagnostic).} A grid of 30 ratio pairs (step 0.1) was evaluated on the new blocks after the frozen choice, to locate it, not to choose it. $(0.3,0.2)$ ranks \vGridRank{} of \vGridSize; the next best is $(\vGridSecond)$ with $\vGridSecondBer$.
+\end{itemize}
+
+Two comparisons were not pre-specified:
+\begin{itemize}
+\item the damped DFE also beats the soft MLP output, by $\vVsSoftMean$ $[\vVsSoftLow,\vVsSoftHigh]$;
+\item the LS-trained DFE is slightly \emph{better} than the fixed one, by $\vVsLsMean$ $[\vVsLsLow,\vVsLsHigh]$ from the fixed DFE's side.
+\end{itemize}
+The fixed rule's merit is that it needs no labelled data, not that it is the best DFE.
+
+\subsection{Sensitivity: where the learned relay helps}\label{sec:res-sens}
+\begin{figure}[!htb]\centering\includegraphics[width=.95\linewidth]{figures/fig_sensitivity.pdf}
+\caption{Sensitivity study, 50 new blocks per condition; error bars are 95\% block-level intervals. One factor varies per panel from the reference point (10~dB, $A=1.2$, $L=3$, $u=1$). ``Two taps only'' differs from the damped DFE only when $L\neq3$. The retrained MLP exists only where the family differs from the reference.}\label{fig:sens}\end{figure}
+\begin{table}[!htb]\centering\small
+\caption{Saturation sweep at nominal 10~dB per hop: destination BER, 50 blocks per row. The lowest BER in each row is in bold. At $A=1.2$ the reference family is the frozen MLP's own, so no retrained MLP exists. The effective SNR includes the amplifier's compression.}\label{tab:sat}
+\input{generated/tab_saturation.tex}
+\end{table}
+
+Figure~\ref{fig:sens} varies one factor at a time; Table~\ref{tab:sat} gives the saturation axis. At the reference point the damped DFE has BER $\pvSeRefDamped$ and the frozen MLP $\pvSeRefMlp$, a gap of $\pvSeRefDiff$ $[\pvSeRefLow,\pvSeRefHigh]$ in the DFE's favour.
+
+\begin{itemize}
+\item \textbf{SNR.} The damped DFE has lower BER than the frozen MLP at every SNR. The gap closes at high SNR: $\pvSeTwentyDamped$ against $\pvSeTwentyMlp$ at 20~dB.
+\item \textbf{Strong compression.} This is where learning helps. At $A=0.45$ and $0.7$ an MLP retrained for that compression beats the damped DFE by large margins ($\pvSeMaFourFiveDiff$ and $\pvSeMaSevenDiff$ in BER, MLP minus DFE). The nonlinear DFE, which is told $A$, is better than the retrained MLP: by $\pvSeNlFourFiveDiff$ $[\pvSeNlFourFiveLow,\pvSeNlFourFiveHigh]$ at $A=0.45$ and $\pvSeNlSevenDiff$ $[\pvSeNlSevenLow,\pvSeNlSevenHigh]$ at $A=0.7$. It is also better than the retrained MLP at $A=2.4$ and $A=\infty$.
+\item \textbf{Weak compression.} The damped ratios suit the reference compression, not every compression. At $A=2.4$ and $A=\infty$ the plain midpoints are better ($\pvSeTwoFourMidpoint$ against $\pvSeTwoFourDamped$, and $\pvSeInfMidpoint$ against $\pvSeInfDamped$).
+\item \textbf{Longer ISI.} With $L=5$ or $7$ taps, a DFE that keeps feedback for every tap beats the retrained MLP (MLP minus DFE: $+\pvSeTapsFiveOrderDiff$ and $+\pvSeTapsSevenOrderDiff$). A DFE restricted to two feedback taps loses to it ($\pvSeTapsFiveTwoDiff$ and $\pvSeTapsSevenTwoDiff$).
+\item \textbf{No ISI} ($L=1$). The frozen MLP, trained on three taps, does not transfer: $\pvSeLOneFrozen$, against $\pvSeLOneDfe$ for the DFE (which has no feedback at $L=1$) and $\pvSeLOneMatched$ for a retrained MLP.
+\item \textbf{Tap uncertainty.} Even with twice the reference tap range ($u=2$), the DFE stays better than the frozen MLP, by $\pvSeUTwoDiff$ $[\pvSeUTwoLow,\pvSeUTwoHigh]$.
+\end{itemize}
+
+\begin{figure}[!htb]\centering\includegraphics[width=.95\linewidth]{figures/fig_sweep.pdf}
+\caption{Confirmatory replication of the sensitivity study (H4): paired BER differences, damped DFE minus MLP, from the 50-block study (grey circles) and from 200 new blocks per condition (blue squares), with 95\% intervals. The axis is linear within $\pm10^{-3}$ and logarithmic beyond. Empty rows in (b) have no retrained MLP.}\label{fig:sweep}\end{figure}
+
+\paragraph{Replication on new blocks (H4).} Figure~\ref{fig:sweep}:
+\begin{itemize}
+\item On 200 new blocks per condition, every sign reproduces: \vNFrozenAgree{} of \vNCond{} comparisons with the frozen MLP and \vNMatchedAgree{} of \vNMatched{} with the retrained one. That includes the comparisons the DFE loses.
+\item The tighter intervals resolve \wNResolved{} comparisons the 50-block study left open: \pvResolved. At $A=0.7$ even the frozen MLP is significantly better than the damped DFE, and at $A=2.4$ the damped DFE is significantly better than the retrained MLP.
+\item One comparison remains unresolved: the retrained MLP at $A=\infty$.
+\end{itemize}
+The nonlinear DFE was not part of the confirmatory run.
+
+\subsection{Low SNR: 0 and 5 dB}\label{sec:res-low}
+\begin{table}[!htb]\centering\small
+\caption{Low-SNR check, Channel~II: mean destination and relay BER over \pvLoBlocks{} new blocks per SNR, each block averaged over the three training seeds. The upper models are those of Section~\ref{sec:res-comp}, trained at 5, 10 and 15~dB; the lower ones were retrained with every training block at the test SNR. The relay column counts the relay's decision errors (for a soft relay, errors of its sign, so the soft and hard MLP share a value).}\label{tab:low}
+\input{generated/tab_low_snr.tex}
+\end{table}
+\begin{table}[!htb]\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Low-SNR check: paired BER differences (negative: the DFE is lower) with 95\% intervals, over blocks on Channel~II and over test draws on Channel~I. Labels follow the committed protocol. LS DFE: LS-trained DFE with $Q=20$; damped: fixed DFE $(0.3,0.2)$; MLP: MLP-IQ on Channel~II. In C3 both detectors are retrained at the test SNR; in C4 only the MLP is, since the fixed DFE has no training.}\label{tab:lowtests}
+\input{generated/tab_low_snr_tests.tex}
+\end{table}
+
+All results above for Channel~II are at 10~dB per hop. At lower SNR, wrong past decisions are more frequent, and a DFE feeds them forward. Tables~\ref{tab:low} and~\ref{tab:lowtests} give the low-SNR check.
+\begin{itemize}
+\item \emph{Second-hop floor.} Even the genie relay leaves BER $\pvLoZeroGenie$ at 0~dB and $\pvLoFiveGenie$ at 5~dB. These match the closed form $\tfrac12\big(1-\sqrt{\gamma/(1+\gamma)}\big)$ for BPSK on the compensated Rayleigh hop to the digits shown.
+\item \emph{5~dB.} Every Channel~II comparison favours the DFE. The LS-trained DFE has BER $\pvLoFiveLs$ against $\pvLoFiveMlpHard$ for the hard MLP-IQ (C1: $\pvLoFiveCOneMean$ $[\pvLoFiveCOneLow,\pvLoFiveCOneHigh]$, lower in $\pvLoFiveCOneFrac\%$ of blocks), and the damped DFE $\pvLoFiveDamped$ (C2: $\pvLoFiveCTwoMean$). An MLP retrained at 5~dB improves to $\pvLoFiveMaMlpHard$, still above both DFEs (C3, C4).
+\item \emph{0~dB.} No relay is usable here: relay BERs lie between \pvLoZeroRelayMin{} and \pvLoZeroRelayMax{} and destination BERs between \pvLoZeroDestMin{} and \pvLoZeroDestMax. With the models of the main study, both DFEs are still lower than the MLP (C1: $\pvLoZeroCOneMean$, C2: $\pvLoZeroCTwoMean$). Retraining at 0~dB lowers the MLP's BER by \pvLoZeroGainMlp{} and the LS-trained DFE's by \pvLoZeroGainLs. The retrained LS-trained DFE still beats the retrained MLP (C3: $\pvLoZeroCThreeMean$ $[\pvLoZeroCThreeLow,\pvLoZeroCThreeHigh]$). The LS-trained DFE of the main study and the retrained MLP are level ($\pvLoZeroLs$ and $\pvLoZeroMaMlpHard$); that comparison was not pre-specified.
+\item \emph{The one reversal.} The MLP retrained at 0~dB beats the fixed damped DFE: C4 is $\pvLoZeroCFourMean$ $[\pvLoZeroCFourLow,\pvLoZeroCFourHigh]$. The damped DFE is lower in $\pvLoZeroCFourFrac\%$ of blocks, so the MLP's advantage comes from blocks in which the DFE loses by more than it gains elsewhere. It is the only comparison of the check that the MLP wins on Channel~II.
+\item \emph{Phase estimate.} Against a whole-block estimate, the 20-sample blind phase costs the damped DFE \pvLoZeroPhaseDamped{} and the LS-trained DFE \pvLoZeroPhaseLs{} in BER at 0~dB, and \pvLoFivePhaseDamped{} and \pvLoFivePhaseLs{} at 5~dB. With a whole-block estimate the damped DFE reaches $\pvLoZeroDampedFull$ at 0~dB, below the retrained MLP's $\pvLoZeroMaMlpHard$. That comparison was not pre-specified, and a whole-block estimate delays detection by a block.
+\item \emph{Channel~I.} On the fixed ISI channel the MLP is lower than both trained DFEs at both SNRs, as on the committed grid (Figure~\ref{fig:isi}): at 5~dB the hard MLP has $\pvLoIsiFiveMlpHard$ against $\pvLoIsiFiveDfeLs$ for DFE-LS, at 0~dB $\pvLoIsiZeroMlpHard$ against $\pvLoIsiZeroDfeLs$ (C6).
+\end{itemize}
+The two channels therefore differ at low SNR. On Channel~I the MLP leads below 8~dB; on Channel~II the DFEs lead at 5~dB, and at 0~dB they lose one pre-specified comparison, in a regime where no relay works. The check does not show why. One untested difference is that MLP-IQ must resolve the unknown phase from raw samples, which the DFEs receive from a separate estimate.
+
+\section{Arithmetic and decision delay}\label{sec:cost}
+\begin{table}[!htb]\centering\small
+\caption{Inference cost per symbol, counted analytically: real multiplications, tanh evaluations, stored coefficients, samples of look-ahead, and per-block phase acquisition. No hardware was timed. $^*$One scale and two feedback ratios; the phase state is not counted.}\label{tab:cost}
+\input{generated/tab_complexity.tex}
+\end{table}
+
+Table~\ref{tab:cost} counts real multiplications for relay inference. Comparisons, additions, buffering and the second hop are excluded.
+\begin{itemize}
+\item \emph{MLPs.} The fixed-ISI MLP needs $11\cdot13+13=\pvCxMlpIsi$ multiplications per symbol, the composite MLP-IQ $22\cdot7+7=\pvCxMlpIq$.
+\item \emph{Trained DFEs.} The fixed-ISI DFE needs \pvCxDfe. The composite DFE needs \pvCxCoh: two to project each complex sample onto the estimated phase, \pvCxDfe{} for the filters, and one for differential decoding.
+\item \emph{Ratios.} The MLPs need \pvCxRatioIsi{} and \pvCxRatioIq{} times as many multiplications as the trained DFEs.
+\item \emph{Fixed DFE.} It needs \pvCxFixed{} multiplications: projection, scaling, two feedback products and the differential product. The nonlinear DFE adds two evaluations of $g_A$ (or a table lookup) per symbol.
+\item \emph{Sign products.} Products with a decided sign need only a sign change in hardware, so these counts overstate the cost of the feedback terms.
+\end{itemize}
+Adaptation costs more: an LMS step needs $2M+1$ multiplications for $M$ coefficients (\pvCxLms{} at $M=\pvCxDfe$), and an NLMS step $3M+1$ and a division (\pvCxNlms). These costs apply only while adapting. Offline training and the one-time least-squares solve are excluded.
+
+\paragraph{Delay.} The trained DFEs and the MLPs all centre an 11-sample window on the current symbol, so each waits for five future samples. The DFE also needs its own past decisions. That makes a serial dependency, which can limit throughput, whereas the MLP's windows are independent and can be processed in parallel. Neither difference has been measured on hardware.
+
+The fixed DFE \eqref{eq:fixed} is causal, with no look-ahead, but the blind phase estimate needs the first 20 samples before detection starts. For the centred DFE, phase acquisition and look-ahead overlap, so their delays do not simply add. The pilot-based DFEs wait for their pilots; a whole-block phase estimate waits for the whole block.
+
+\section{Discussion}\label{sec:discussion}
+\paragraph{What changes relative to the thesis.} The thesis showed that the learned relay beats memoryless relays and linear MMSE equalizers on channels with memory, and it left the DFE unmeasured \cite{thesis}. With the DFE included:
+\begin{itemize}
+\item On the fixed ISI channel, a 13-coefficient DFE beats the 170-parameter MLP at medium and high SNR.
+\item On the random composite channel at 5 and 10~dB per hop, a DFE beats it without pilots, whether its coefficients are fitted to labelled data or simply fixed.
+\item It does so with about a tenth of the multiplications.
+\end{itemize}
+The thesis's measured statements remain true: the learned relay does beat the memoryless relays and the linear equalizers it was compared with. What no longer holds, for these channels, is the broader reading that a learned relay is the better choice whenever only a classical receiver of comparable cost is available.
+
+\paragraph{Information, not learning.} The thesis notes that its MLP ``uses family knowledge acquired in training'' \cite[Sec.~6.4]{thesis}. That knowledge is also what makes the DFE work. The LS-trained DFE takes it from the same kind of labelled synthetic data. The fixed DFE takes it from two numbers that describe the typical tap ratios. In both cases the DFE puts the family knowledge into a structure that matches the channel: a filter for the precursors and a cancellation of the postcursors. The MLP has to learn that structure from data, within a budget of 169 or 170 parameters. Where the channel departs from linear ISI, as with strong amplifier compression, that matched structure is a handicap, and the learned relay gains. But a detector that is told the departure (the nonlinear DFE) gains more.
+
+\paragraph{Where learned relays still have a case.}
+\begin{itemize}
+\item \emph{Low SNR.} Below about 8~dB on the fixed ISI channel the MLP is better, including at 0 and 5~dB on new draws, the regime where DFE error propagation is expected. On the composite channel this does not carry over: at 5~dB the DFEs lead every comparison, and at 0~dB the MLP leads one pre-specified comparison, against the fixed DFE, only when retrained for that SNR and only where no relay is usable.
+\item \emph{Strong, unmodelled compression.} The amplifier curve has to be unknown for this to count; if it is known, a model-based detector does better.
+\item \emph{Structure.} Inference has no decision recursion and no phase estimate, and its windows are independent. This is an implementation argument; it needs hardware measurements, not BER, to settle.
+\end{itemize}
+
+\paragraph{Limitations.}
+\begin{enumerate}
+\item \textbf{Simulated channels only.} The families have real positive taps, a block-constant phase, Rapp compression with smoothness 1, an undistorted compensated second hop and no coding. Complex or time-varying taps, other amplifier laws, phase noise and coded links were not tested.
+\item \textbf{One learned relay.} The MLP keeps the thesis's sizes and was not retuned. Larger or differently trained networks, and sequence models, may do better. The thesis found no gain from size on its own setups \cite{thesis}, but that was not re-checked here.
+\item \textbf{Conditional intervals.} The intervals are over channel realizations given the trained models. Three training seeds are used; the retrained MLPs of the sensitivity study have one each.
+\item \textbf{Same simulator.} The confirmatory run tests the fixed ratios on new draws from the same simulator; a modelling error shared by all runs would not show. The pre-registration is self-hosted: its evidence is the commit order in the project's own repository.
+\item \textbf{Unequal information in training.} Each DFE training method uses true past symbols, and the coherent DFE also uses the true phase of its training blocks (Table~\ref{tab:info}). The MLP's training uses neither. All test-time inputs are matched.
+\item \textbf{Limited follow-up.} Only the fixed DFEs, the LS-trained DFE and the MLPs were rerun on new blocks: at 10~dB (fixed DFE) and at 0 and 5~dB (all of them). The nonlinear DFE and the pilot study rest on the original 50 blocks at 10~dB, and the sensitivity study's other factors were not crossed with low SNR.
+\end{enumerate}
+
+\section{Conclusion}
+The thesis ended by naming decision-feedback equalization as an unmeasured alternative. Measured, it changes the comparison:
+\begin{itemize}
+\item On a fixed three-tap ISI channel, a 13-coefficient DFE outperforms a 170-parameter learned relay from \pvIsiDfeFirst{}~dB upward.
+\item On a random composite channel with compression and unknown phase, a DFE with blind phase acquisition outperforms the learned relay without pilots, even with two fixed feedback ratios and no labelled training. The fixed-ratio result held on \vNBlocksA{} new channel draws, under a protocol committed in advance.
+\item At 5~dB per hop the composite-channel ordering holds on new draws. At 0~dB, where no relay is usable, an MLP retrained for that SNR beats the fixed DFE; an LS-trained DFE retrained for it beats that MLP.
+\item The learned relay wins under strong amplifier compression when retrained for it, and at low SNR on the fixed ISI channel.
+\end{itemize}
+A model-based DFE that knows the compression beats it there too. A comparison of learned and classical relays on channels with memory should include a DFE. A natural next step is a comparison in which both hops are distorted, with detectors at both nodes, matched information and acquisition budgets, and measured hardware latency.
+
+\section*{Data and code availability}
+All scripts, data and figure sources are in the public repository \texttt{Gilzuk/relaynet2}, folder \texttt{supplementary/dfe\_study/}, whose README gives the run order and the software versions:
+\begin{itemize}
+\item \texttt{RelayNet\_DFE\_simulation.py}: Channel I.
+\item \texttt{RelayNet\_Composite\_DFE.py} and \texttt{composite\_paired.py}: Channel II and its paired intervals.
+\item \texttt{RelayNet\_DFE\_NoTraining.py}: the fixed DFE on the development blocks.
+\item \texttt{RelayNet\_DFE\_Robustness.py} and \texttt{RelayNet\_DFE\_Nonlinear\_Control.py}: the sensitivity study.
+\item \texttt{validate\_damped\_dfe.py}: the confirmatory run. Its protocol was committed in \texttt{e1d8b40} before the run, and its results in \texttt{48a9f0c}.
+\item \texttt{dfe\_low\_snr.py}: the low-SNR check. Its protocol was committed in \texttt{4309725} before the run, and its results in \texttt{1d3f402}.
+\end{itemize}
+Every table, figure and in-text number of this paper is written by \texttt{make\_paper\_assets.py} from the committed outputs; none is typed by hand. Each experiment is registered in the repository's provenance audit (\texttt{provenance\_audit.py}). Building this document does not rerun any simulation.
+
+\begin{thebibliography}{99}\small
+\bibitem{thesis} G.~Zukerman, \emph{Deep Learning Architectures for Two-Hop Relay Communication: A Comparative Study of Classical and Neural Network Relay Strategies}, M.Sc.\ thesis, Tel Aviv University, Oct.\ 2026.
+\bibitem{laneman} J.~N. Laneman, D.~N.~C. Tse, and G.~W. Wornell, ``Cooperative diversity in wireless networks: Efficient protocols and outage behavior,'' \emph{IEEE Trans.\ Inf.\ Theory}, vol.~50, no.~12, pp.~3062--3080, 2004.
+\bibitem{oshea} T.~O'Shea and J.~Hoydis, ``An introduction to deep learning for the physical layer,'' \emph{IEEE Trans.\ Cogn.\ Commun.\ Netw.}, vol.~3, no.~4, pp.~563--575, 2017.
+\bibitem{viterbinet} N.~Shlezinger, N.~Farsad, Y.~C. Eldar, and A.~J. Goldsmith, ``ViterbiNet: A deep learning based Viterbi algorithm for symbol detection,'' \emph{IEEE Trans.\ Wireless Commun.}, vol.~19, no.~5, pp.~3319--3331, 2020.
+\bibitem{forney} G.~D. Forney, ``Maximum-likelihood sequence estimation of digital sequences in the presence of intersymbol interference,'' \emph{IEEE Trans.\ Inf.\ Theory}, vol.~18, no.~3, pp.~363--378, 1972.
+\bibitem{godard} D.~N. Godard, ``Self-recovering equalization and carrier tracking in two-dimensional data communication systems,'' \emph{IEEE Trans.\ Commun.}, vol.~28, no.~11, pp.~1867--1875, 1980.
+\bibitem{belfiore} C.~A. Belfiore and J.~H. Park, ``Decision feedback equalization,'' \emph{Proc.\ IEEE}, vol.~67, no.~8, pp.~1143--1156, 1979.
+\bibitem{qureshi} S.~U.~H. Qureshi, ``Adaptive equalization,'' \emph{Proc.\ IEEE}, vol.~73, no.~9, pp.~1349--1387, 1985.
+\bibitem{proakis} J.~G. Proakis and M.~Salehi, \emph{Digital Communications}, 5th ed. McGraw-Hill, 2008.
+\bibitem{rapp} C.~Rapp, ``Effects of HPA-nonlinearity on a 4-DPSK/OFDM-signal for a digital sound broadcasting system,'' in \emph{Proc.\ 2nd European Conf.\ Satellite Communications}, Li\`ege, 1991, pp.~179--184.
+\bibitem{adam} D.~P. Kingma and J.~Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc.\ Int.\ Conf.\ Learning Representations (ICLR)}, 2015.
+\bibitem{widrow} B.~Widrow and M.~E. Hoff, ``Adaptive switching circuits,'' in \emph{IRE WESCON Convention Record}, part~4, 1960, pp.~96--104.
+\end{thebibliography}
+\end{document}

@@ -17,9 +17,13 @@ and uncertainty annotations. See the [figure references](seminar/README.md).
 
 ## Post-submission supplements
 
-Two standalone documents written after submission. They do not change the thesis, its
-numbering or its reported results:
+Documents written after submission. They do not change the thesis, its numbering or its
+reported results:
 
+- [DFE paper](supplements/dfe_paper/paper.pdf): *Decision-Feedback Equalization versus a
+  Learned Relay on Two-Hop Links with Channel Memory*. A self-contained paper that starts where
+  the thesis ends and reports the DFE study and its pre-registered validation together. Read this
+  one first; the two documents below are the earlier write-ups, kept unchanged.
 - [DFE supplementary study](supplements/dfe_study/supplement.pdf): decision-feedback
   equalizer baselines, complexity and decision delay.
 - [Fresh-draw validation note](supplements/dfe_validation/note.pdf): a pre-registered
