@@ -1,0 +1,114 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,array,float,hyperref,fancyhdr}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\hypersetup{hidelinks}
+\pagestyle{fancy}\fancyhf{}\lhead{Post-submission supplementary study}\rhead{Zukerman}\cfoot{S-\thepage}\setlength{\headheight}{14pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\newcommand{\BER}{\mathrm{BER}}
+\newcommand{\sgn}{\operatorname{sign}}
+\begin{document}
+\begin{center}
+{\large Tel Aviv University\\School of Electrical and Computer Engineering}\par\vspace{12mm}
+{\LARGE\bfseries Supplementary Study: Decision-Feedback Equalization for Two-Hop Relay Communication}\par\vspace{5mm}
+{\large Additional classical baselines, computational complexity and decision delay}\par\vspace{6mm}
+Gil Zukerman\\December 2026\par\vspace{3mm}
+\textbf{Standalone addendum to the October 2026 M.Sc. thesis}\par
+\end{center}
+\begin{abstract}
+This post-submission study extends the classical baselines of the submitted thesis \cite{thesis} with linear least-squares (LS) and least-mean-squares (LMS) equalizers, decision-feedback equalizers (DFEs), pilot-assisted normalized LMS (NLMS), and fixed model-based DFEs. On the fixed three-tap BPSK ISI channel, DFE-LMS achieves destination BER $4.37\times10^{-5}$ at 12 dB, compared with $1.41\times10^{-4}$ for a newly trained hard-output MLP. On the random composite DBPSK channel at 10 dB, a family-trained DFE with blind phase acquisition achieves BER 0.03756, compared with 0.05269 for the hard MLP. Fixed-coefficient controls without labelled training remain competitive on fresh channel draws. The DFE's inference arithmetic is approximately 12 and 10 times smaller for the linear and composite trained implementations, respectively, although feedback dependence and phase acquisition affect scheduling and latency. These independent simulations refine the scope of the thesis conclusions; they do not replace the submitted results.
+\end{abstract}
+\section{Scope and motivation}
+The submitted thesis asks when learned relay mappings provide an advantage over implemented classical methods, under channel-information and processing constraints. The present work addresses a missing baseline: DF is a regeneration protocol, whereas DFE is an equalization architecture designed to exploit channel memory. A comparison against symbol-wise DF or a linear equalizer does not establish superiority over DFE. We therefore evaluate two separate channel settings from Chapter 6 and a subsequent sensitivity study. All simulations here are independent implementations, not executions of the original thesis scripts or reuse of original checkpoints. The submitted thesis, its numbering, and its reported measurements remain unchanged.
+
+\section{System and evaluation conventions}
+A half-duplex SISO source--relay--destination link has no direct path. The relay processes first-hop observations, retransmits at unit average power, and is evaluated by destination bit error rate. Hard binary relay outputs have unit magnitude; soft MLP outputs are normalized using their measured block RMS. The second hop is fixed within each study: real AWGN in Study I, compensated i.i.d. Rayleigh fading in Study II. No joint end-to-end optimization is performed. With nominal $\gamma=10^{\mathrm{SNR}_{\mathrm{dB}}/10}$ and unit symbol energy, each real noise dimension has variance $1/(2\gamma)$. In the composite channel this reference precedes amplifier compression, so the effective received SNR is lower. Hard-output relays forward BPSK information bits over the second hop even when the first hop uses DBPSK.
+\section{Study I: fixed linear ISI}
+The first-hop observation is
+\begin{equation}
+y_k=\sum_{\ell=0}^{2}h_\ell x_{k-\ell}+n_{1,k},\qquad
+\mathbf h=\frac{(1,0.7,0.5)^T}{\sqrt{1+0.7^2+0.5^2}},\quad x_k\in\{-1,1\}.
+\end{equation}
+A centered observation vector $\mathbf a_k=(y_{k-5},\ldots,y_{k+5})^T$ is used by both the trained DFE and the MLP. Define $\mathbf u_k=(\mathbf a_k^T,\hat x_{k-1},\hat x_{k-2})^T$. The deployed DFE rule is
+\begin{equation}
+\hat x_k=\sgn(\mathbf w^T\mathbf u_k).
+\end{equation}
+During supervised training the feedback entries are true previous symbols; during detection they are past decisions. The LS solution minimizes squared estimation error, while LMS updates $\mathbf w$ with step size 0.005. The linear controls omit feedback. The MLP is a real $11\to13\to1$ network with tanh hidden and output activations, 170 parameters and MSE training. Adam uses a learning rate of 0.003, batch size 512 and 25 epochs. Each of three training seeds (11, 22, 33) uses 120,000 labelled observation vectors, divided equally among 5, 10 and 15 dB; training vectors are shuffled. Test noise and symbols are shared across methods. For each seed and SNR, ten trials contribute 100,000 scored bits each, giving three million bits per SNR. Coefficients and MLP weights are frozen during inference.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{figures/linear_isi.pdf}\caption{Fixed three-tap ISI and AWGN second hop. Curves are the independent supplementary runs; zero-error points are omitted rather than interpreted as zero BER.}\label{fig:linear}\end{figure}
+\begin{table}[H]\centering\caption{Fixed ISI: destination errors at 12 dB (3,000,000 scored bits per method).}\small
+\begin{tabular}{lrrr}\toprule Method & Errors & Destination BER & Real mult./symbol\\\midrule
+Symbol-wise DF &602153&$2.01\times10^{-1}$&0\\
+Linear LMS &3309&$1.10\times10^{-3}$&11\\
+Linear LS &2149&$7.16\times10^{-4}$&11\\
+MLP, soft &518&$1.73\times10^{-4}$&156\\
+MLP, hard &422&$1.41\times10^{-4}$&156\\
+DFE-LMS &131&$4.37\times10^{-5}$&13\\
+DFE-LS &52&$1.73\times10^{-5}$&13\\\bottomrule\end{tabular}\end{table}
+At 12 dB, DFE-LMS reduces BER by a factor of 3.22 relative to the hard MLP and 3.95 relative to the soft MLP. At 4 dB, the soft MLP is better than the tested DFEs; the ranking is therefore SNR-dependent. The experiment tests specific trained equalizers, not the optimum DFE or a universal ordering. The teacher-forced feedback during training provides the DFE with additional known past symbols from the same labelled sequences; it is not an identical feature representation to the MLP. The finite training-seed variability is not a confidence interval over arbitrary training runs.
+\section{Study II: random composite channel and pilot scarcity}
+Let $b_k\in\{-1,1\}$ denote the information bit and $s_k=b_ks_{k-1}$ the differentially encoded symbol. The first hop is
+\begin{equation}
+y_k=e^{j\phi}g_A\left(\sum_{\ell=0}^2h_\ell s_{k-\ell}\right)+n_{1,k},\qquad
+g_A(v)=\frac{v}{\sqrt{1+(v/A)^2}}.
+\end{equation}
+Here $A=1.2$, $\phi\sim U[0,2\pi)$, and $\mathbf h$ is the unit-norm version of $(1,u_1,u_2)^T$ with independent $u_1\sim U[0.3,0.7]$ and $u_2\sim U[0.2,0.5]$. Taps and phase are fixed within a block and redrawn across blocks. The second hop has coherently compensated i.i.d. Rayleigh magnitude $r_k$, so the slicer observes $x_{R,k}+n_{2,k}/r_k$.
+
+The raw I/Q MLP uses 22 real inputs (11 complex observations), seven hidden units, one tanh output and 169 parameters; it estimates $b_k$ directly. A differential-input control uses $\Re\{y_k y_{k-1}^*\}$ as a real observation. Each of three seeds uses 160,000 labelled samples from 12 synthetic blocks (four at each of 5, 10 and 15 dB), Adam with learning rate 0.003, batch size 1024 and 30 epochs. Observation windows are formed within blocks with zero padding. The coherent LS initialization is trained on real observations rotated by the true \emph{training} phase and known previous encoded symbols. The MLP is not supplied with that explicit phase; this is an information/structure asymmetry, not a strictly matched training protocol.
+
+For pilot adaptation, the first $P$ source bits/encoded symbols are assumed known. A nominal channel and amplifier waveform is correlated with the received prefix to estimate phase. An 11-tap feedforward filter with two feedback coefficients is adapted by NLMS, with step size 0.5 for zero initialization or 0.05 for an LS initialization. The update uses indices $2,\ldots,P-1$ (zero-based), with centered received windows possibly extending five samples into the payload, but no future payload labels. Thus the pilot count is not the number of NLMS updates. The coherent DFE detects $s_k$ and recovers $b_k$ through adjacent decisions. A pilot-free alternative uses the same LS initialization and blind phase estimate
+\begin{equation}
+\hat\phi=\tfrac12\arg\left(\sum_{k=0}^{Q-1}y_k^2\right),\qquad Q=20\text{ or the full block}.
+\end{equation}
+The sign ambiguity modulo $\pi$ cancels in differential detection away from startup. Neither the true test phase nor the true test tap realization is passed to these DFE detectors.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{figures/pilot_sweep.pdf}\caption{Composite channel, 10 dB nominal per hop. Pilot-dependent methods use a common payload interval; horizontal curves are pilot-free. Error bars/bands are nominal 95\% block-level intervals, conditional on the evaluated training seeds.}\end{figure}
+\begin{table}[H]\centering\caption{Destination BER for pilot-based and pilot-free processing at 10 dB.}\small
+\begin{tabular}{rcc}\toprule Pilots $P$ & Cold-start DFE-NLMS & Warm-start DFE-NLMS\\\midrule
+5&0.46053&0.03787\\10&0.36641&0.03741\\20&0.25396&0.03682\\50&0.09714&0.03577\\100&0.05866&0.03492\\200&0.05365&0.03487\\\midrule
+\multicolumn{3}{l}{Pilot-free controls: hard MLP 0.05269; soft MLP 0.05540;}\\
+\multicolumn{3}{l}{blind warm DFE ($Q=20$) 0.03756; full-block phase 0.03737.}\\\bottomrule\end{tabular}\end{table}
+Fifty shared blocks of 20,000 bits are evaluated per training seed, at 10 dB per hop. The common payload uses indices 205 through 19,994 (19,790 scored bits per block); thus pilot and pilot-free curves use equal scoring intervals, not equal net throughput. The same test blocks recur across the three training seeds. For blind warm DFE minus hard MLP the paired BER difference is $-0.01513$ (nominal 95\% interval $[-0.01662,-0.01365]$), computed after averaging within block over seeds. This is a conditional block-level interval, not an independent replication across 150 channel realizations or a multiplicity-adjusted inference. The comparison shows that a small pilot budget is not in itself sufficient to justify learning: prior knowledge can be exploited through classical coefficient initialization and phase acquisition.
+\section{Fixed-coefficient DFE and robustness controls}
+The next experiment removes labelled training from the DFE. With phase-compensated real observation $z_k$, nominal feedback ratios $\beta_1,\ldots,\beta_{L-1}$, and $\bar h_0=(1+\sum\beta_\ell^2)^{-1/2}$, use
+\begin{equation}
+\hat s_k=\sgn\left(z_k/\bar h_0-\sum_{\ell=1}^{L-1}\beta_\ell\hat s_{k-\ell}\right).
+\end{equation}
+On the original composite test blocks, nominal ratios $(0.5,0.35)$ give BER 0.10177, while damped ratios $(0.3,0.2)$ give 0.03835 with 20-sample blind phase acquisition. These choices were explored on the original test set, so the lower value is exploratory. Both choices are subsequently frozen before new draws. The damped rule is not a statistically optimal estimator. It has no labelled training, but exploits knowledge of the tap family and requires unlabelled observations for phase acquisition.
+
+A separate sensitivity experiment uses 50 fresh blocks per setting (test seeds 900000 through 900049; 19,965 scored bits per block). The frozen MLP is trained using three new seeds (101, 202, 303); matched-family retraining uses one seed per changed family. At $L>3$, the order-aware DFE uses the first $L-1$ entries of fixed nominal or damped coefficient sequences; the two-feedback control retains only the first two. Tap ratios before normalization are sampled as $\max(0,m_\ell+u d_\ell U_\ell)$, with $U_\ell\sim U[-1,1]$, $m=(.5,.35,.25,.18,.13,.09)$, $d=(.2,.15,.10,.075,.055,.04)$, and $u$ the uncertainty multiplier. Damped ratios are $(.3,.2,.15,.105,.075,.05)$. All controls use the same 20-sample blind phase estimate. One additional nonlinear DFE predicts the two conditional noiseless levels using nominal taps and the known nominal Rapp curve. With $I_k=\sum_{\ell\ge1}\bar h_\ell\hat s_{k-\ell}$, its threshold is
+\begin{equation}
+\tau_k=\tfrac12\left[g_A(\bar h_0+I_k)+g_A(-\bar h_0+I_k)\right],\qquad \hat s_k=\sgn(z_k-\tau_k).
+\end{equation}
+The threshold follows the equal-prior binary Gaussian decision rule conditional on the assumed model and correct past decisions; the actual random channel and decision errors can violate these assumptions. This is a model-informed control, not a blind detector with no prior knowledge.
+\begin{figure}[H]\centering\includegraphics[width=\linewidth]{figures/sensitivity.pdf}\caption{Sensitivity to nominal SNR, saturation, ISI order and tap uncertainty on fresh draws. Matched MLP points are from one retraining seed per changed family; absent points are not interpolated estimates. DFE damped uses order-aware feedback.}\end{figure}
+\begin{table}[H]\centering\caption{Saturation sweep at nominal 10 dB per hop; effective first-hop SNR includes compression.}\small
+\begin{tabular}{r r r r r}\toprule $A$ & Effective SNR (dB)& Damped linear DFE & MLP (matched hard) & Nonlinear DFE\\\midrule
+0.45&1.09&0.28127&0.20649&0.18779\\
+0.70&3.96&0.14413&0.11077&0.09622\\
+1.20&6.71&0.03961&0.05103$^*$&0.04054\\
+2.40&8.83&0.03004&0.03189&0.02564\\
+$\infty$&10.00&0.02973&0.02810&0.02389\\\bottomrule\multicolumn{5}{l}{\footnotesize $^*$Frozen reference MLP, mean over three seeds. Nonlinear DFE uses midpoint taps.}\\\end{tabular}\end{table}
+On fresh reference-channel draws the damped DFE achieves BER 0.03961 versus 0.05103 for the frozen hard MLP at 10 dB; at 20 dB the values are nearly equal (0.00238 and 0.00240). The matched MLP improves on the damped linear DFE at strong saturation, but the nonlinear nominal-model control yields lower BER in those measured settings. At five and seven taps the matched MLP improves on the restricted two-feedback DFE but not the order-aware damped DFE. Doubling the tap uncertainty multiplier does not reverse the ranking of the damped DFE and frozen hard MLP. These are sensitivity comparisons, not a proof of universal optimality. Compression changes both model distortion and effective SNR; an equal-effective-SNR ablation would be needed to separate them.
+\section{Arithmetic complexity and decision latency}
+We count real multiplications for relay inference, excluding common second-hop operations, buffer management, comparisons, nonlinear activation cost and block normalization. The linear study DFE has 11 feedforward and two feedback coefficients, versus $11\cdot13+13=156$ real multiplications for the MLP (170 total parameters). The composite I/Q MLP requires $22\cdot7+7=161$ multiplications (169 parameters). A coherent DFE uses two real multiplications to project each complex sample onto the estimated real axis (assuming sine/cosine computed once), 13 for the filters and one for differential decoding. Binary sign products can be implemented as sign selection, reducing general-purpose multipliers. The reported count is conventional rather than minimum hardware cost.
+\begin{table}[H]\centering\caption{Analytical inference counts and observation delay; no hardware timings.}\small
+\begin{tabular}{lrrrr}\toprule Method & Mult./symbol & Tanh eval. & Coeff./param. & Look-ahead\\\midrule
+Linear LMS/LS &11&0&11&5\\
+Linear trained DFE &13&0&13&5\\
+Linear MLP &156&14&170&5\\
+Composite coherent trained DFE &16&0&13&5\\
+Composite I/Q MLP &161&8&169&5\\
+Composite fixed two-feedback DFE &6&0&3$^*$&0\\\bottomrule\multicolumn{5}{l}{\footnotesize $^*$One scaling coefficient and two feedback ratios; excludes phase state.}\\\end{tabular}\end{table}
+The ratios are 12 and 10.06 in favour of the trained DFE for the two settings. The fixed DFE count includes two phase-projection multiplications, one scaling, two feedback products and one differential product. The nonlinear threshold DFE has additional nonlinear evaluations (or lookup tables); its arithmetic is not covered by the 6-multiplication estimate. MLP bias additions are 14 and 8 respectively. Hard MLP outputs can omit the final tanh if only its sign is needed. Soft outputs require an additional normalization pass or alternative streaming gain rule.
+
+For $M$ real coefficients the LMS update $\mathbf w\leftarrow\mathbf w+\mu e\mathbf u$, $e=t-\mathbf w^T\mathbf u$, requires $2M+1$ multiplications including the prediction. NLMS uses $\mu e/(\epsilon+\|\mathbf u\|^2)$ and requires $3M+1$ multiplications and one division in an efficient implementation (27 and 40 respectively at $M=13$). These counts apply to an update step, not every payload symbol with frozen coefficients. Offline training and one-time LS solves are excluded from inference but are real resource costs.
+
+The centered trained DFE and MLP both require five future samples, i.e. a nominal observation delay of $5T_s$. The DFE additionally requires past decisions, giving a serial dependency that can constrain throughput. Independent MLP windows permit batching and parallelism; that does not establish lower measured latency. The fixed causal DFE has zero intrinsic observation look-ahead, but the blind phase estimate needs the first 20 observations before detection can begin. For the centered blind DFE, the acquisition and look-ahead may overlap; they must not be added unconditionally. Pilot adaptation can use samples through index $P+4$; full-block blind phase estimation waits for the complete block. Block-RMS normalization can also require buffering for soft outputs. These are algorithmic readiness constraints, not measured execution time, end-to-end half-duplex latency or hardware throughput. Phase acquisition requires summing complex squares and one angle computation per block, and is amortized over the block only in arithmetic, not in startup delay.
+\section{Implications and limitations}
+The additional results support a more restricted interpretation of the original thesis: the tested learned relay can improve over specific mismatched or information-limited baselines, but a family-informed DFE can outperform it in BER and inference arithmetic even with no pilots. Learning retains structural advantages of parallel observation-window processing and no explicit phase estimation or decision-feedback recursion. Those advantages need direct hardware or throughput measurements to quantify. The comparisons depend on the known positive real-tap family, block-constant phase, the chosen Rapp law, and the availability of synthetic labels. They do not establish performance for unknown model classes, time-varying phase, complex taps, or a distorted second hop. Matched-family retraining is single-seed in the sensitivity experiment; multiple comparisons are exploratory. No new symmetric two-hop composite experiment is claimed here. A natural follow-on is a comparison with both hops independently drawn from the same composite family, appropriate detectors at both nodes, matched information and acquisition budgets, and measured implementation latency.
+\section{Reproducibility}
+The independent study scripts and numerical CSVs are maintained separately from the manuscript in the simulation project (\texttt{Gilzuk/relaynet2}). The experiment entry points are \texttt{RelayNet\_DFE\_simulation.py}, \texttt{RelayNet\_Composite\_DFE.py}, \texttt{RelayNet\_DFE\_NoTraining.py}, and the robustness archive containing the sensitivity and nonlinear-control scripts. The plots and tables in this addendum use the saved run outputs; the document build does not rerun the simulations. No original thesis scripts, reported results, or submitted manuscript files are replaced by this addendum.
+\begin{thebibliography}{9}
+\bibitem{thesis} G. Zukerman, \emph{Deep Learning Architectures for Two-Hop Relay Communication: A Comparative Study of Classical and Neural Network Relay Strategies}, M.Sc. thesis, Tel Aviv University, October 2026, Chapter 6 and Appendix 9.6 (particularly Table 9.7).
+\end{thebibliography}
+\end{document}
