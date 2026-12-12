@@ -29,7 +29,8 @@ pdflatex -no-shell-escape note.tex
 pdflatex -no-shell-escape note.tex
 ```
 
-Built here with TeX Live 2023 (pdfTeX 1.40.25); no overfull or underfull boxes. The build
+Built here with TeX Live 2023 (pdfTeX 1.40.25): no overfull boxes; three loosely spaced (underfull)
+lines, two of them in the reference list. The build
 does not rerun any simulation.
 
 ## Provenance
