@@ -15,6 +15,18 @@ speaker notes for a 30-minute seminar. The presentation uses the original thesis
 figures and direct PDF table extracts, preserving their axes, legends, insets
 and uncertainty annotations. See the [figure references](seminar/README.md).
 
+## Post-submission supplements
+
+Two standalone documents written after submission. They do not change the thesis, its
+numbering or its reported results:
+
+- [DFE supplementary study](supplements/dfe_study/supplement.pdf): decision-feedback
+  equalizer baselines, complexity and decision delay.
+- [Fresh-draw validation note](supplements/dfe_validation/note.pdf): a pre-registered
+  test of the supplement's fixed DFE feedback ratios on new channel realizations.
+
+Each folder has its own README with the build commands and data provenance.
+
 ## Scope and main observations
 
 The canonical experiment is uncoded QPSK on a two-hop SISO i.i.d. Rayleigh link.

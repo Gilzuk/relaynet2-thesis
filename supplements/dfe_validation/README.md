@@ -2,9 +2,8 @@
 
 `note.pdf` (8 pages) reports the pre-registered test of the fixed DFE feedback ratios
 (0.3, 0.2) on channel realizations that played no part in choosing them. It is a separate
-document. The DFE supplementary study (`supplements/dfe_study/` on branch
-`claude/dfe-supplement`) and the submitted thesis are not changed by it, and this branch
-touches nothing outside `supplements/dfe_validation/`.
+document. The DFE supplementary study (`supplements/dfe_study/`) and the submitted thesis
+are not changed by it; it adds nothing outside `supplements/dfe_validation/`.
 
 ## Contents
 
