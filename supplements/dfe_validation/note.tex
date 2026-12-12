@@ -1,0 +1,171 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,array,float,hyperref,fancyhdr}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype}
+\hypersetup{hidelinks}
+\pagestyle{fancy}\fancyhf{}\lhead{Post-submission validation note}\rhead{Zukerman}\cfoot{V-\thepage}\setlength{\headheight}{14pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}\setlength{\emergencystretch}{2.5em}
+\newcommand{\BER}{\mathrm{BER}}
+\newcommand{\sgn}{\operatorname{sign}}
+% Every number below that comes from the validation run is a macro from generated/values.tex
+% or a table from generated/*.tex, written by make_validation_note_assets.py. None is typed by hand.
+\input{generated/values.tex}
+\begin{document}
+\begin{center}
+{\large Tel Aviv University\\School of Electrical and Computer Engineering}\par\vspace{12mm}
+{\LARGE\bfseries Fresh-Draw Validation of the Fixed Damped Decision-Feedback Equalizer}\par\vspace{5mm}
+{\large A pre-registered test of the feedback ratios $(0.3,0.2)$ from the DFE supplementary study}\par\vspace{6mm}
+Gil Zukerman\\December 2026\par\vspace{3mm}
+\textbf{Standalone note, separate from the DFE supplementary study \cite{supp} and the October 2026 M.Sc.\ thesis \cite{thesis}}\par
+\end{center}
+\begin{abstract}
+The DFE supplementary study \cite{supp} reported a destination BER of $\vExploMean$ for a decision-feedback equalizer with fixed, damped feedback ratios $(0.3,0.2)$ on the random composite channel. Because those ratios were chosen after inspecting the same 50 test blocks, the study labels the value exploratory. This note tests the frozen ratios on channel realizations that played no part in choosing them, under a protocol committed before the run. On $\vNBlocksA$ new blocks at 10 dB per hop, the damped DFE has BER $\vDampedMean$ against $\vMlpHardMean$ for the hard-output I/Q MLP. The paired difference is $\vHOneMean$ (95\% interval $[\vHOneLow,\vHOneHigh]$), and the DFE is lower in $\vHOneFrac\%$ of blocks. The fresh value differs from the exploratory one by $\vHTwoMean$ $[\vHTwoLow,\vHTwoHigh]$, so no selection optimism is detectable. In a sensitivity sweep of $\vNCond$ conditions with 200 new blocks each, every committed sign reproduces, including the strong-saturation conditions where the MLP is better. An LS-trained blind DFE remains slightly better than the fixed rule. The evidence covers only the simulated channel family.
+\end{abstract}
+
+\section{Purpose}
+The supplementary study \cite[Sec.~5]{supp} removes labelled training from the DFE. With phase-compensated real observation $z_k$, feedback ratios $\beta_1,\beta_2$ and $\bar h_0=(1+\beta_1^2+\beta_2^2)^{-1/2}$, the detector is
+\begin{equation}
+\hat s_k=\sgn\left(z_k/\bar h_0-\beta_1\hat s_{k-1}-\beta_2\hat s_{k-2}\right).
+\label{eq:dfe}
+\end{equation}
+On the composite test blocks of that study (seeds 50000--50049), the tap-family midpoints $(0.5,0.35)$ gave BER 0.10177 and the damped ratios $(0.3,0.2)$ gave $\vExploMean$. The damped ratios were chosen after looking at those blocks. A value selected as the best of several on a test set is biased downward as an estimate of performance on new data, and the supplement says so.
+
+The value matters because it supports the claim that a DFE with no labelled training beats the learned relay on this channel. This note asks one question: \emph{with the ratios frozen, does the result hold on channel realizations that were not used to choose them?} No coefficient, model or decision rule is changed here, and the supplement itself is left unchanged.
+
+\section{Protocol fixed before the run}
+The hypotheses, seeds and decision rules below were written into the docstring of \texttt{validate\_damped\_dfe.py}. That file was committed and pushed (commit \texttt{e1d8b40} of \texttt{Gilzuk/relaynet2}) before any new block was drawn. The results were committed afterwards in \texttt{48a9f0c}. The session log records the push at 11:54:40 UTC and the start of the run at 11:54:46 UTC on 12 December 2026, with all outputs written by 11:56:19. This is registration in the project's own repository, not with a third party; the evidence is the commit order.
+
+\textbf{Held fixed.}
+\begin{itemize}
+\item The ratios $(0.3,0.2)$ and $\bar h_0$.
+\item The 20-sample blind phase estimate $\hat\phi=\tfrac12\arg\sum_{k<20}y_k^2$.
+\item The MLP-IQ weights, trained exactly as before (seeds 11, 22, 33).
+\item The LS-trained blind DFE.
+\item The scoring interval: indices 205--19,994, so 19,790 bits per block.
+\item The compensated Rayleigh second hop and the nominal 10 dB per hop.
+\end{itemize}
+
+\textbf{New.} Only the test realizations are new: \texttt{numpy.random.default\_rng}$(7\,000\,000+b)$, $b=0,\ldots,999$, for the composite channel (Part~A), and $(8\,000\,000+b)$, $b=0,\ldots,199$, for the sensitivity sweep (Part~B). No other script in the study draws from these ranges; the original runs used 50000--50049 and 900000--900049.
+
+\textbf{Hypotheses and decision rules.}
+\begin{description}
+\item[H1 (primary)] $\BER(\text{damped DFE})<\BER(\text{MLP-IQ hard})$ on Part~A. Supported if the upper 95\% bound of the paired difference is below zero.
+\item[H2] Selection optimism. Welch 95\% interval for the fresh damped-DFE BER minus the exploratory 50-block value. There is ``no detectable optimism'' if the interval contains zero or lies below it.
+\item[H3] $\BER(\text{damped})<\BER(\text{nominal }(0.5,0.35))$ on Part~A, with the same rule as H1.
+\item[H4] For each sweep condition, compare the sign of damped DFE minus frozen MLP, and of damped DFE minus matched MLP, with the committed 50-block sweep. Reported per condition, with no single pass/fail.
+\item[Diagnostic] A grid $\beta_1\in\{0.1,\ldots,0.6\}$, $\beta_2\in\{0,\ldots,0.4\}$ (step 0.1) on the Part~A blocks, only to show where $(0.3,0.2)$ ranks. It changes no coefficient and no reported comparison.
+\end{description}
+
+\textbf{Statistics.} The intervals are paired $t$ intervals over blocks, computed after averaging each method over its training seeds within a block, as in the supplement. They describe variation over channel realizations given the trained models, not variation over training runs. H1 is the single primary test; nothing is adjusted for multiplicity.
+
+\textbf{Self-check.} Before any fresh block was drawn, the same code re-ran the original seeds and compared every row with the committed CSVs. All DFE and MLP rows matched exactly. Had any DFE row differed, the script would have stopped before the fresh run.
+
+\section{Setting}
+The composite channel, receivers and training are those of the supplement \cite[Sec.~4--5]{supp}; only the parts needed here are restated. The first hop is
+\begin{equation}
+y_k=e^{j\phi}g_A\Big(\textstyle\sum_{\ell=0}^{2}h_\ell s_{k-\ell}\Big)+n_{1,k},\qquad g_A(v)=\frac{v}{\sqrt{1+(v/A)^2}},
+\end{equation}
+where:
+\begin{itemize}
+\item $s_k=b_ks_{k-1}$ is the DBPSK-encoded symbol of information bit $b_k$;
+\item $A=1.2$;
+\item $\phi\sim U[0,2\pi)$;
+\item $\mathbf h$ is the unit-norm version of $(1,u_1,u_2)$, with $u_1\sim U[0.3,0.7]$ and $u_2\sim U[0.2,0.5]$, drawn once per block.
+\end{itemize}
+
+The detectors are:
+\begin{itemize}
+\item \textbf{Fixed DFE.} The fixed DFE \eqref{eq:dfe} detects $s_k$ from $z_k=\Re\{y_ke^{-j\hat\phi}\}$ and recovers $b_k$ from adjacent decisions.
+\item \textbf{MLP-IQ.} A real $22\to7\to1$ network (169 parameters, tanh) that maps 11 complex observations to $b_k$. Its hard output is the sign.
+\item \textbf{LS-trained blind DFE.} It uses 11 feed-forward and two feedback coefficients, trained by least squares on labelled synthetic blocks rotated by the true \emph{training} phase, and is applied with the same 20-sample blind phase estimate.
+\end{itemize}
+The second hop is compensated i.i.d.\ Rayleigh fading in every case.
+
+\section{Results: composite channel (Part A)}
+\begin{table}[H]\centering\caption{Destination BER on $\vNBlocksA$ fresh composite blocks, 10 dB per hop. Intervals are 95\% block-level $t$ intervals.}\label{tab:a}\small
+\input{generated/tab_part_a.tex}
+\end{table}
+\begin{table}[H]\centering\caption{Paired differences on the fresh blocks (negative: damped DFE lower). ``DFE lower'' is the fraction of blocks in which the damped DFE made fewer errors.}\label{tab:tests}\small\setlength{\tabcolsep}{4.5pt}
+\input{generated/tab_tests.tex}
+\end{table}
+
+\textbf{H1 is supported.} The damped DFE's BER is lower than the hard MLP's by $\vHOneMean$ $[\vHOneLow,\vHOneHigh]$, and the MLP's BER is $\vRatioMlpDfe$ times the DFE's. The DFE is lower in $\vHOneFrac\%$ of blocks. In the remaining \wNDfeNotLower{} blocks the MLP is better by at most $\vMaxDiff$. Figure~\ref{fig:blocks}(a) shows that the gap is widest on the blocks where the MLP does worst.
+
+\textbf{H3 is supported.} The damped ratios beat the tap-family midpoints by $\vHThreeMean$ $[\vHThreeLow,\vHThreeHigh]$ in every block.
+
+\textbf{H2: no detectable optimism.} The exploratory value was $\vExploMean$ on 50 blocks; the fresh value is $\vDampedMean$ on $\vNBlocksA$. Their difference is $\vHTwoMean$ (Welch interval $[\vHTwoLow,\vHTwoHigh]$, about \vHTwoDof{} degrees of freedom). The width of that interval comes almost entirely from the 50 exploratory blocks. It excludes, at the 95\% level, an optimism larger than about $\vHTwoHigh$ in BER ($\vHTwoHighPct\%$ of the exploratory value); it cannot rule out smaller ones.
+
+\begin{figure}[!htb]\centering\includegraphics[width=\linewidth]{figures/fig_blocks.pdf}
+\caption{(a) Per-block BER of the damped DFE against the hard MLP (MLP averaged over its three training seeds). (b) Distribution of the per-block paired difference, with its mean and 95\% interval.}\label{fig:blocks}\end{figure}
+
+\textbf{Diagnostic grid.} On the fresh blocks, $(0.3,0.2)$ ranks \vGridRank{} of \vGridSize{} grid points (Figure~\ref{fig:grid}); the next best is $(\vGridSecond)$ at $\vGridSecondBer$. So the original choice was not a lucky fit to the first 50 blocks. The grid has a resolution of 0.1, so it does not show that $(0.3,0.2)$ is optimal among nearby real values. It was not used to choose anything.
+
+\begin{figure}[!htb]\centering\includegraphics[width=.78\linewidth]{figures/fig_grid.pdf}
+\caption{BER of the fixed DFE \eqref{eq:dfe} over a grid of feedback ratios, on the same $\vNBlocksA$ fresh blocks. The outlined cell is the frozen choice $(0.3,0.2)$. The tap-family midpoints $(0.5,0.35)$ fall between grid cells (BER $\vNominalMean$, Table~\ref{tab:a}). Diagnostic only.}\label{fig:grid}\end{figure}
+
+\textbf{Comparisons that were not pre-specified.} Against the soft MLP output, the damped DFE is lower by $\vVsSoftMean$ $[\vVsSoftLow,\vVsSoftHigh]$. The LS-trained blind DFE, however, is \emph{lower} than the fixed rule by $\vVsLsMean$ $[\vVsLsLow,\vVsLsHigh]$, and the fixed rule wins in only $\vVsLsFrac\%$ of blocks. The supplement's original blocks show the same order (0.03756 against $\vExploMean$). What the fixed rule offers is that it needs no labelled training. It does not achieve lower BER than a trained DFE.
+
+\section{Results: sensitivity sweep (Part B)}
+The sweep of the supplement \cite[Sec.~5]{supp} was rerun on 200 new blocks per condition. It varies one factor at a time from the reference condition (10 dB, $A=1.2$, $L=3$ taps, tap-uncertainty multiplier $u=1$): nominal SNR, saturation amplitude $A$, tap count $L$, and $u$. The reference condition lies on all four axes with identical data, so the sweep's 21 settings are $\vNCond$ distinct conditions.
+
+\begin{itemize}
+\item \textbf{DFE.} For $L>3$ the damped DFE uses the supplement's frozen sequence $(0.3,\allowbreak 0.2,\allowbreak 0.15,\allowbreak 0.105,\allowbreak 0.075,\allowbreak 0.05)$, truncated to $L-1$ entries.
+\item \textbf{Frozen MLP.} Three networks trained on the reference family as in the supplement (seeds 101, 202, 303).
+\item \textbf{Matched MLP.} Retrained with one seed (101) for each of the \wNMatched{} conditions that change the channel family. The SNR conditions keep the reference family, so they have no matched MLP.
+\end{itemize}
+The supplement's nonlinear threshold DFE comes from a separate script and was not rerun.
+
+\begin{table}[!htb]\centering\caption{Sweep on 200 fresh blocks per condition. ``MLP fr.'' is the frozen MLP, hard output; ``Comm.'' is the committed 50-block estimate from the supplement's sweep. Differences are DFE minus MLP, in units of $10^{-3}$ BER; negative means the damped DFE is lower. The reference condition is 10 dB, $A=1.2$, $L=3$, $u=1$.}\label{tab:sweep}\footnotesize\setlength{\tabcolsep}{3pt}
+\input{generated/tab_sweep.tex}
+\end{table}
+
+\textbf{H4.} The sign of damped DFE minus frozen MLP agrees with the committed sweep in \vNFrozenAgree{} of \vNCond{} conditions. The sign of damped DFE minus matched MLP agrees in \vNMatchedAgree{} of \vNMatched{}. With four times as many blocks, the fresh intervals are tighter (Figure~\ref{fig:sweep}). In \wNResolved{} comparisons, \vResolved, the committed interval contained zero and the fresh one does not.
+
+\begin{figure}[!htb]\centering\includegraphics[width=\linewidth]{figures/fig_sweep.pdf}
+\caption{Paired BER differences in the sensitivity sweep: committed 50-block estimates (grey circles) beside the fresh 200-block estimates (blue squares), each with its 95\% interval. The axis is symmetric-logarithmic: linear within $\pm10^{-3}$, logarithmic beyond. Empty rows in (b) have no matched MLP.}\label{fig:sweep}\end{figure}
+
+\textbf{Frozen MLP.} The damped DFE is significantly lower in \vNFrozenDfeSig{} of \vNCond{} conditions, including the reference ($\vRefDfe$ against $\vRefMlp$). The frozen MLP is significantly lower in \wNFrozenMlpSig{}: $A=0.7$.
+
+\textbf{Matched MLP.} The damped DFE is significantly lower in \vNMatchedDfeSig{} of \vNMatched{} conditions. The matched MLP is significantly lower in \wNMatchedMlpSig{}: $A=0.45$ and $A=0.7$, by large margins. One comparison, $A=\infty$, is inconclusive.
+
+These results repeat the supplement's qualitative picture. When the amplifier compresses strongly, a network retrained for that compression beats the fixed linear DFE, and the fixed DFE is not robust there.
+
+\section{What this changes, and what it does not}
+The damped DFE's BER on this channel family is now measured on blocks that played no part in choosing its ratios: $\vDampedMean$ $[\vDampedLow,\vDampedHigh]$ on $\vNBlocksA$ blocks. The exploratory value $\vExploMean$ turned out to be not detectably optimistic. On the fresh blocks the advantage over the hard MLP is clear and holds in almost every block.
+
+The following limits still apply.
+\begin{enumerate}
+\item \textbf{Same code.} This is a statistical retest, not an independent implementation. The fresh run uses the same simulator as the exploratory one (the self-check confirms identical outputs on the original seeds), so a modelling error common to both would go undetected.
+\item \textbf{Same channel family.} The ratios were chosen with knowledge of the tap ranges. New draws from the same ranges test for selection on the test set, not transfer to other channels. The sweep covers some departures (SNR, $A$, $L$, $u$). It does not cover complex taps, time-varying phase, other amplifier laws or a distorted second hop.
+\item \textbf{Conditional intervals.} The intervals are conditional on the trained models: three seeds for the MLP-IQ and the frozen MLP, one for the matched MLP. They do not cover variation between training runs.
+\item \textbf{One MLP.} The MLP was not retuned either. The comparison is with the specific $22\to7\to1$ network of the supplement; larger or differently trained networks were not tried.
+\item \textbf{Trained DFE better.} A trained DFE remains better than the fixed rule, and under strong compression a matched MLP is better than both linear DFEs. The supplement's nonlinear DFE, which addressed that case, was not retested here.
+\item \textbf{No hardware.} No hardware latency or throughput was measured; the supplement's complexity counts remain analytical.
+\item \textbf{Self-hosted pre-registration.} The protocol was registered by commit order in the project's own repository.
+\end{enumerate}
+
+\section{Reproducibility}
+Scripts and data are in \texttt{Gilzuk/relaynet2}, folder \texttt{supplementary/dfe\_study/}:
+\begin{itemize}
+\item \texttt{validate\_damped\_dfe.py}, the protocol and the run, committed in \texttt{e1d8b40}.
+\item \texttt{validation\_damped\_dfe\_\{composite,sweep\}.csv}, one row per block, method and training seed.
+\item \texttt{validation\_damped\_dfe\_summary.\{json,md\}}, intervals and decisions. These outputs were committed in \texttt{48a9f0c}.
+\item \texttt{make\_validation\_note\_assets.py}, which writes this note's figures, tables and in-text numbers (\texttt{generated/values.tex}) from those committed files only.
+\end{itemize}
+Each script and its outputs are registered in \texttt{provenance\_audit.py}, the repository's provenance audit.
+
+Commands, run in that folder:
+\begin{verbatim}
+python validate_damped_dfe.py --selfcheck   # original seeds only
+python validate_damped_dfe.py               # self-check, then the fresh run
+python make_validation_note_assets.py       # figures and tables for this note
+\end{verbatim}
+
+The run used Python 3.13.18, NumPy 2.5.3, SciPy 1.18.1, Numba 0.68.1, PyTorch 2.15.0 (CPU), pandas 3.0.5 and Matplotlib 3.11.2, and took under two minutes of wall-clock time. Building this document does not rerun any simulation.
+
+\begin{thebibliography}{9}
+\bibitem{thesis} G. Zukerman, \emph{Deep Learning Architectures for Two-Hop Relay Communication: A Comparative Study of Classical and Neural Network Relay Strategies}, M.Sc. thesis, Tel Aviv University, October 2026.
+\bibitem{supp} G. Zukerman, \emph{Supplementary Study: Decision-Feedback Equalization for Two-Hop Relay Communication}, post-submission addendum, December 2026. Source in \texttt{Gilzuk/relaynet2-thesis}, \texttt{supplements/dfe\_study/}.
+\end{thebibliography}
+\end{document}
